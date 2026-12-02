@@ -80,6 +80,45 @@ def register():
     
     return jsonify({"status": "ok"}), 201
 
+@app.post("/login")
+def login():
+    data = request.get_json(silent=True) or {}
+
+    username = data.get("username")
+    password = data.get("password")
+
+    if not username or not password:
+        return jsonify({"error": "Invalid login data"}), 400
+
+    db = get_db()
+    user = db.execute(
+        """
+        SELECT id, username, password_hash
+        FROM users
+        WHERE username = ?
+        """,
+        (username,),
+    ).fetchone()
+
+    auth_error = jsonify({"error": "Invalid username or password"}), 401
+
+    if user is None:
+        return auth_error
+
+    stored_hash = user["password_hash"]
+
+    if not check_password_hash(stored_hash, password):
+        return auth_error
+
+    return jsonify({
+        "status": "ok",
+        "user": {
+            "id": user["id"],
+            "username": user["username"],
+        }
+    }), 200
+
+
 @app.get("/recipes")
 def list_recipes():
     rows = get_db().execute("SELECT * FROM recipes ORDER BY id").fetchall()
