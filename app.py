@@ -9,6 +9,14 @@ import sqlite3
 
 from flask import Flask, g, jsonify, request
 
+from werkzeug.security import generate_password_hash, check_password_hash
+
+def hash_password(plain_password: str) -> str:
+    return generate_password_hash(plain_password)
+
+def verify_password(stored_hash: str, candidate_password: str) -> bool:
+    return check_password_hash(stored_hash, candidate_password)
+
 DATABASE = "recipes.db"
 
 app = Flask(__name__)
@@ -43,6 +51,34 @@ def recipe_to_dict(row):
 def hello():
     return jsonify({"message": "Recipe Box API", "recipes": "/recipes"})
 
+@app.post("/register")
+def register():
+    data = request.get_json(silent=True) or {}
+
+    username = data.get("username")
+    email = data.get("email")
+    password = data.get("password")
+
+    # basic validation: all three must be present and non-empty
+    if not username or not email or not password:
+        return jsonify({"error": "Invalid registration data"}), 400
+
+    db = get_db()
+    password_hash = hash_password(password)
+
+    try:
+        db.execute(
+            """
+            INSERT INTO users (username, email, password_hash)
+            VALUES (?, ?, ?)
+            """,
+            (username, email, password_hash),
+        )
+        db.commit()
+    except sqlite3.IntegrityError:
+        return jsonify({"error": "Username or email already taken"}), 409
+    
+    return jsonify({"status": "ok"}), 201
 
 @app.get("/recipes")
 def list_recipes():
@@ -127,6 +163,11 @@ def delete_recipe(recipe_id):
         return jsonify({"error": "recipe not found"}), 404
     return "", 204
 
+if __name__ == "__main__":
+    test_hash = hash_password("secret123")
+    print("HASH:", test_hash)
+    print("OK:", verify_password(test_hash, "secret123"))
+    print("BAD:", verify_password(test_hash, "wrongpass"))
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(port=5001, debug=True)
