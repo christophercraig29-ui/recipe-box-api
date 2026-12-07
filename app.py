@@ -7,6 +7,16 @@ That is the point: you will add both, lesson by lesson, in Units 2 and 3.
 
 import sqlite3
 
+import os
+
+from dotenv import load_dotenv
+load_dotenv()
+
+JWT_SECRET = os.environ["JWT_SECRET"]
+
+import jwt
+from datetime import datetime, timedelta
+
 from flask import Flask, g, jsonify, request
 
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -110,12 +120,20 @@ def login():
     if not check_password_hash(stored_hash, password):
         return auth_error
 
+    payload = {
+        "sub": str(user["id"]),
+        "exp": datetime.utcnow() + timedelta(minutes=30),
+    }
+
+    token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
     return jsonify({
         "status": "ok",
         "user": {
             "id": user["id"],
             "username": user["username"],
-        }
+        },
+        "token": token,
     }), 200
 
 
