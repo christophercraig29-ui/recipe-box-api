@@ -15,6 +15,7 @@ load_dotenv()
 JWT_SECRET = os.environ["JWT_SECRET"]
 
 import jwt
+from jwt import ExpiredSignatureError
 from datetime import datetime, timedelta
 
 from flask import Flask, g, jsonify, request
@@ -172,6 +173,8 @@ def create_recipe():
             JWT_SECRET,
             algorithms=["HS256"]
         )
+    except ExpiredSignatureError:
+         return jsonify({"error": "Token has expired, please log in again"}), 401
     except jwt.InvalidTokenError:
         return jsonify({"error": "Invalid token"}), 401
 
