@@ -104,7 +104,7 @@ def login():
     db = get_db()
     user = db.execute(
         """
-        SELECT id, username, password_hash
+        SELECT id, username, password_hash, role
         FROM users
         WHERE username = ?
         """,
@@ -123,6 +123,8 @@ def login():
 
     payload = {
         "sub": str(user["id"]),
+        "username": user["username"],
+        "role": user["role"],
         "exp": datetime.utcnow() + timedelta(minutes=30),
     }
 
@@ -229,6 +231,7 @@ def update_recipe(recipe_id):
             return jsonify({"error": "Invalid token"}), 401
     
     identity = claims.get("sub")
+    role = claims.get("role")
     print(identity)
         
     data = request.get_json(silent=True)
@@ -255,7 +258,7 @@ def update_recipe(recipe_id):
     if row is None:
          return jsonify({"error": "recipe not found"}), 404
 
-    if str(row["owner_id"]) != str(identity):
+    if str(row["owner_id"]) != str(identity) and role != "admin":
          return jsonify({"error": "forbidden: you do not own this recipe"}), 403
 
     values.append(recipe_id)
@@ -296,6 +299,7 @@ def delete_recipe(recipe_id):
             return jsonify({"error": "Invalid token"}), 401
     
     identity = claims.get("sub")
+    role = claims.get("role")
     print(identity)
         
     db = get_db()
@@ -308,7 +312,7 @@ def delete_recipe(recipe_id):
     if row is None:
          return jsonify({"error": "recipe not found"}), 404
 
-    if str(row["owner_id"]) != str(identity):
+    if str(row["owner_id"]) != str(identity) and role != "admin":
          return jsonify({"error": "forbidden: you do not own this recipe"}), 403
     
     cur = db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
