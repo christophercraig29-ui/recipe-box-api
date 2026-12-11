@@ -40,6 +40,39 @@ def get_db():
         g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
 
+from functools import wraps
+
+
+def token_required(view_fn):
+    @wraps(view_fn)
+    def wrapped(*args, **kwargs):
+        auth_header = request.headers.get("Authorization")
+        if auth_header is None:
+            return jsonify({"error": "Missing Authorization header"}), 401
+
+        parts = auth_header.split()
+        if len(parts) != 2 or parts[0].lower() != "bearer":
+            return jsonify({"error": "Invalid Authorization header format"}), 401
+
+        token = parts[1]
+
+        try:
+            claims = jwt.decode(
+                token,
+                JWT_SECRET,
+                algorithms=["HS256"],
+            )
+        except ExpiredSignatureError:
+            return jsonify({"error": "Token has expired, please log in again"}), 401
+        except jwt.InvalidTokenError:
+            return jsonify({"error": "Invalid token"}), 401
+
+        # store identity + role for later use in the route
+        g.identity = claims.get("sub")
+        g.role = claims.get("role")
+
+        return view_fn(*args, **kwargs)
+    return wrapped
 
 @app.teardown_appcontext
 def close_db(exception):
@@ -157,32 +190,8 @@ def get_recipe(recipe_id):
 
 
 @app.post("/recipes")
+@token_required
 def create_recipe():
-    auth_header = request.headers.get("Authorization")
-    if auth_header is None:
-        return jsonify({"error": "Missing Authorization header"}), 401
-
-    parts = auth_header.split()
-
-    if len(parts) != 2 or parts[0].lower() != "bearer":
-        return jsonify({"error": "Invalid Authorization header format"}), 401
-
-    token = parts[1]
-
-    try:
-        claims = jwt.decode(
-            token,
-            JWT_SECRET,
-            algorithms=["HS256"]
-        )
-    except ExpiredSignatureError:
-        return jsonify({"error": "Token has expired, please log in again"}), 401
-    except jwt.InvalidTokenError:
-        return jsonify({"error": "Invalid token"}), 401
-
-    identity = claims.get("sub")
-    print(identity)
-    
     data = request.get_json(silent=True)
     if not data or not data.get("title") or not data.get("ingredients"):
         return jsonify({"error": "title and ingredients are required"}), 400
@@ -196,7 +205,7 @@ def create_recipe():
                 data["ingredients"],
                 data.get("instructions", ""),
                 1 if data.get("is_public", True) else 0,
-                identity,
+                g.identity,
             ),
         )
         db.commit()
@@ -209,31 +218,8 @@ def create_recipe():
 
 
 @app.patch("/recipes/<int:recipe_id>")
-def update_recipe(recipe_id):
-    auth_header = request.headers.get("Authorization")
-    if auth_header is None:
-            return jsonify({"error": "Missing Authorization header"}), 401
-    
-    parts = auth_header.split()
-    
-    if len(parts) != 2 or parts[0].lower() != "bearer":
-            return jsonify({"error": "Invalid Authorization header format"}), 401
-    
-    token = parts[1]
-    
-    try:
-            claims = jwt.decode(
-                token,
-                JWT_SECRET,
-                algorithms=["HS256"]
-            )
-    except jwt.InvalidTokenError:
-            return jsonify({"error": "Invalid token"}), 401
-    
-    identity = claims.get("sub")
-    role = claims.get("role")
-    print(identity)
-        
+@token_required
+def update_recipe(recipe_id):    
     data = request.get_json(silent=True)
     if not data:
         return jsonify({"error": "a JSON body is required"}), 400
@@ -258,7 +244,7 @@ def update_recipe(recipe_id):
     if row is None:
          return jsonify({"error": "recipe not found"}), 404
 
-    if str(row["owner_id"]) != str(identity) and role != "admin":
+    if str(row["owner_id"]) != str(g.identity) and g.role != "admin":
          return jsonify({"error": "forbidden: you do not own this recipe"}), 403
 
     values.append(recipe_id)
@@ -277,31 +263,9 @@ def update_recipe(recipe_id):
 
 
 @app.delete("/recipes/<int:recipe_id>")
+@token_required
 def delete_recipe(recipe_id):
-    auth_header = request.headers.get("Authorization")
-    if auth_header is None:
-            return jsonify({"error": "Missing Authorization header"}), 401
-    
-    parts = auth_header.split()
-    
-    if len(parts) != 2 or parts[0].lower() != "bearer":
-            return jsonify({"error": "Invalid Authorization header format"}), 401
-    
-    token = parts[1]
-    
-    try:
-            claims = jwt.decode(
-                token,
-                JWT_SECRET,
-                algorithms=["HS256"]
-            )
-    except jwt.InvalidTokenError:
-            return jsonify({"error": "Invalid token"}), 401
-    
-    identity = claims.get("sub")
-    role = claims.get("role")
-    print(identity)
-        
+      
     db = get_db()
 
     row = db.execute(
@@ -312,7 +276,7 @@ def delete_recipe(recipe_id):
     if row is None:
          return jsonify({"error": "recipe not found"}), 404
 
-    if str(row["owner_id"]) != str(identity) and role != "admin":
+    if str(row["owner_id"]) != str(g.identity) and g.role != "admin":
          return jsonify({"error": "forbidden: you do not own this recipe"}), 403
     
     cur = db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
