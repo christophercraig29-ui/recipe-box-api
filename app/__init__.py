@@ -5,20 +5,16 @@ and it trusts everyone. There is no authentication and no authorization yet.
 That is the point: you will add both, lesson by lesson, in Units 2 and 3.
 """
 
+from app.config import Config, DevelopmentConfig, ProductionConfig
 import sqlite3
 
 import os
-
-from dotenv import load_dotenv
-load_dotenv()
-
-JWT_SECRET = os.environ["JWT_SECRET"]
 
 import jwt
 from jwt import ExpiredSignatureError
 from datetime import datetime, timedelta
 
-from flask import Flask, g, jsonify, request
+from flask import Flask, g, jsonify, request, current_app
 
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -28,10 +24,21 @@ def hash_password(plain_password: str) -> str:
 def verify_password(stored_hash: str, candidate_password: str) -> bool:
     return check_password_hash(stored_hash, candidate_password)
 
-DATABASE = "recipes.db"
 
-def create_app():
+
+def create_app(config_name="development"):
     app = Flask(__name__)
+
+    if config_name == "development":
+        app.config.from_object(DevelopmentConfig)
+    elif config_name == "production":
+        app.config.from_object(ProductionConfig)
+    else:
+        app.config.from_object(Config)
+
+    jwt_secret = app.config.get("JWT_SECRET")
+    if not jwt_secret:
+        raise RuntimeError("JWT_SECRET environment variable is required")
 
     @app.teardown_appcontext
     def close_db(exception):
@@ -109,7 +116,7 @@ def create_app():
             "exp": datetime.utcnow() + timedelta(minutes=30),
         }
 
-        token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+        token = jwt.encode(payload, current_app.config["JWT_SECRET"], algorithm="HS256")
 
         return jsonify({
             "status": "ok",
@@ -234,7 +241,7 @@ def create_app():
 
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DATABASE)
+        g.db = sqlite3.connect(current_app.config["DATABASE"])
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
@@ -258,7 +265,7 @@ def token_required(view_fn):
         try:
             claims = jwt.decode(
                 token,
-                JWT_SECRET,
+                current_app.config["JWT_SECRET"],
                 algorithms=["HS256"],
             )
         except ExpiredSignatureError:
